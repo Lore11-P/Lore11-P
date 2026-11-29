@@ -384,30 +384,30 @@ def hero(user) -> str:
         ("4a1c9e0 assets: pixel desk", "#7c8aa5"),
     ]
     x0, char_w = 472, 7.5
+    widths = [round(len(text) * char_w) + 6 for text, _ in lines]
     for n, (text, color) in enumerate(lines):
         y = 194 + n * 21
-        w = round(len(text) * char_w) + 6
-        start, end = 0.04 + 0.09 * n, 0.10 + 0.09 * n
+        w = widths[n]
+        if n == 0:  # the prompt is already there when the page opens
+            times, vals = "0;0.95;0.97;1", f"{w};{w};0;0"
+        else:       # every commit types itself in
+            start, end = 0.02 + 0.09 * (n - 1), 0.075 + 0.09 * (n - 1)
+            times, vals = f"0;{start:.3f};{end:.3f};0.95;0.97;1", f"0;0;{w};{w};0;0"
         CLIPS.append(
             f'<clipPath id="ln{n}"><rect x="470" y="{y - 14}" width="{w}" height="19">'
             f'<animate attributeName="width" dur="10s" repeatCount="indefinite" '
-            f'keyTimes="0;{start:.3f};{end:.3f};0.95;0.97;1" '
-            f'values="0;0;{w};{w};0;0"/></rect></clipPath>')
+            f'keyTimes="{times}" values="{vals}"/></rect></clipPath>')
         P.append(f'<text x="{x0}" y="{y}" clip-path="url(#ln{n})" font-family="{MONO}" '
                  f'font-size="12.5" fill="{color}">{esc(text)}</text>')
 
-    frames = [(0.0, x0, 194.0), (0.04, x0, 194.0)]
-    prev_x, prev_y = x0, 194
-    for n, (text, _) in enumerate(lines):
+    frames = [(0.0, x0 + widths[0], 194.0)]
+    for n in range(1, len(lines)):
         y = 194 + n * 21
-        w = round(len(text) * char_w) + 2
-        start, end = 0.04 + 0.09 * n, 0.10 + 0.09 * n
-        if n:
-            frames.append((start - 0.002, prev_x, prev_y))
-            frames.append((start, x0, y))
-        frames.append((end, x0 + w, y))
-        prev_x, prev_y = x0 + w, y
-    frames.append((1.0, prev_x, prev_y))
+        start, end = 0.02 + 0.09 * (n - 1), 0.075 + 0.09 * (n - 1)
+        frames.append((start - 0.002, frames[-1][1], frames[-1][2]))
+        frames.append((start, x0, y))
+        frames.append((end, x0 + widths[n] - 4, y))
+    frames.append((1.0, frames[-1][1], frames[-1][2]))
     kt = ";".join(f"{t:.4f}" for t, _, _ in frames)
     xs = ";".join(f"{x:.1f}" for _, x, _ in frames)
     ys = ";".join(f"{y:.1f}" for _, _, y in frames)
