@@ -147,11 +147,11 @@ def wrap(text: str, width: int) -> list[str]:
 
 
 # ----------------------------------------------------------- city card ----
-def city_card(weeks, total, active, busiest, stamp, span=26) -> str:
+def city_card(weeks, total, active, busiest, stamp, span=53) -> str:
     weeks = weeks[-span:]
     ax, ay = 9.6, 4.8
     top_h = 128
-    months = round(span / 4.345)
+    period = "the last year" if span >= 52 else f"the last {round(span / 4.345)} months"
 
     def draw(i, j, h=0.0):
         return ((i - j) * ax, (i + j) * ay - h)
@@ -165,12 +165,14 @@ def city_card(weeks, total, active, busiest, stamp, span=26) -> str:
     def height(count):
         return 10 + (top_h - 10) * (count / peak) ** 0.62
 
-    # auto-fit the city inside the right half of the card
+    # auto-fit the whole year inside the right half of the card
     pts = []
-    for i, j, count in cells:
-        x, y = draw(i, j)
-        h = height(count)
-        pts += [(x - ax, y), (x + ax, y), (x, y - ay - h), (x, y + ay)]
+    for i, week in enumerate(weeks):
+        for j, cell in enumerate(week):
+            if not cell:
+                continue
+            x, y = draw(i, j)
+            pts += [(x - ax, y), (x + ax, y), (x, y - ay - height(cell[2])), (x, y + ay)]
     if not pts:
         pts = [(-ax, -ay), (ax, ay)]
     min_x = min(p[0] for p in pts)
@@ -188,7 +190,7 @@ def city_card(weeks, total, active, busiest, stamp, span=26) -> str:
         '<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">'
         '<stop offset="0" stop-color="#0b4f45"/><stop offset="0.55" stop-color="#083f39"/>'
         '<stop offset="1" stop-color="#052b28"/></linearGradient>'
-        '<radialGradient id="glow" cx="0.78" cy="0.34" r="0.55">'
+        '<radialGradient id="glow" cx="0.86" cy="0.60" r="0.55">'
         '<stop offset="0" stop-color="#3ee5b8" stop-opacity="0.20"/>'
         '<stop offset="1" stop-color="#3ee5b8" stop-opacity="0"/></radialGradient>'
         '</defs>',
@@ -202,7 +204,7 @@ def city_card(weeks, total, active, busiest, stamp, span=26) -> str:
         f'<text x="68" y="238" font-family="{SANS}" font-size="94" font-weight="700" '
         f'fill="#ffffff" letter-spacing="-2">{total:,}</text>',
         f'<text x="72" y="282" font-family="{SANS}" font-size="20" fill="#9df3d6">'
-        f'contributions in the last {months} months</text>',
+        f'contributions in {period}</text>',
         f'<text x="72" y="352" font-family="{SANS}" font-size="19" fill="#d8fff2">'
         f'<tspan font-weight="700">{active}</tspan>'
         '<tspan fill="#8fddc9"> active days</tspan></text>',
@@ -217,22 +219,26 @@ def city_card(weeks, total, active, busiest, stamp, span=26) -> str:
         f'<g transform="translate({tx:.2f} {ty:.2f}) scale({scale:.4f})">',
     ]
 
-    # one solid plate under the days that carry contributions, like the reference
-    if cells:
-        i0, i1 = min(c[0] for c in cells), max(c[0] for c in cells)
-        j0, j1 = min(c[1] for c in cells), max(c[1] for c in cells)
-        corners = [((i0 - j0) * ax, (i0 + j0) * ay - ay),
-                   ((i1 - j0) * ax + ax, (i1 + j0) * ay),
-                   ((i1 - j1) * ax, (i1 + j1) * ay + ay),
-                   ((i0 - j1) * ax - ax, (i0 + j1) * ay)]
-
-        def slab(dx, dy):
-            pts = [(x + dx, y + dy) for x, y in corners]
-            return "M" + "L".join(f"{x:.1f} {y:.1f}" for x, y in pts) + "Z"
-
-        out.append(f'<path d="{slab(10, 14)}" fill="#02110e" fill-opacity="0.35"/>')
-        out.append(f'<path d="{slab(0, 0)}" fill="#0c5347" stroke="#2b8d78" '
-                   'stroke-opacity="0.35" stroke-width="0.8"/>')
+    # the whole year as a raised plate, empty days included
+    i0, i1, j0, j1 = 0, len(weeks) - 1, 0, 6
+    N = ((i0 - j0) * ax, (i0 + j0) * ay - ay)
+    E = ((i1 - j0) * ax + ax, (i1 + j0) * ay)
+    S = ((i1 - j1) * ax, (i1 + j1) * ay + ay)
+    W = ((i0 - j1) * ax - ax, (i0 + j1) * ay)
+    depth = 13
+    side_l = [(W, S, (S[0], S[1] + depth), (W[0], W[1] + depth)),
+              (S, E, (E[0], E[1] + depth), (S[0], S[1] + depth))]
+    for k, face in enumerate(side_l):
+        out.append("<path d=\"M" + "L".join(f"{x:.1f} {y:.1f}" for x, y in face)
+                   + f"Z\" fill=\"{'#0c4a3e' if k else '#0f5749'}\"/>")
+    for i, week in enumerate(weeks):
+        for j, cell in enumerate(week):
+            if not cell:
+                continue
+            x, y = draw(i, j)
+            fill = "#17705e" if (i // 4) % 2 else "#156857"
+            out.append(f'<path d="M{x:.1f} {y - ay:.1f}L{x + ax:.1f} {y:.1f}'
+                       f'L{x:.1f} {y + ay:.1f}L{x - ax:.1f} {y:.1f}Z" fill="{fill}"/>')
 
     # columns
     for i, j, count in cells:
@@ -251,7 +257,7 @@ def city_card(weeks, total, active, busiest, stamp, span=26) -> str:
 
     out.append("</g>")
     return svg(1200, 600, "".join(out),
-               f"{total} GitHub contributions of @{USER} in the last {months} months")
+               f"{total} GitHub contributions of @{USER} in {period}")
 
 
 # -------------------------------------------------------------- about -----
@@ -458,7 +464,7 @@ def main() -> None:
                  refresh).decode("utf-8", "replace")
 
     days = parse_days(html)
-    weeks = palette_lookup(days)[-26:]
+    weeks = palette_lookup(days)
     shown = [cell[2] for week in weeks for cell in week if cell]
     total, active, busiest = sum(shown), sum(1 for c in shown if c), max(shown, default=0)
     stamp = datetime.now().strftime("%Y-%m-%d")

@@ -18,7 +18,7 @@
 
 <img src="assets/projects.svg" alt="Selected projects" width="100%">
 
-## The city I've been building
+## The city I built this year
 
 <img src="assets/city.svg" alt="Contribution city: one column per day with contributions" width="100%">
 
