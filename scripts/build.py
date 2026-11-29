@@ -1,0 +1,485 @@
+#!/usr/bin/env python3
+"""Build the profile README artwork from live GitHub data.
+
+Evcerything is drawn as SVG so it stays sharp, themes with the page and is
+generated from the real profile instead of hand-copied numbers.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+import re
+import sys
+import urllib.request
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+USER = "Lore11-P"
+ROOT = Path(__file__).resolve().parent.parent
+ASSETS = ROOT / "assets"
+CACHE = ROOT / ".cache"
+
+SANS = "ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif"
+MONO = "ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace"
+
+LANG_COLOR = {
+    "Python": "#3572A5", "C++": "#f34b7d", "Rust": "#dea584",
+    "JavaScript": "#f1e05a", "TypeScript": "#3178c6", "C": "#555555",
+    "HTML": "#e34c26", "CSS": "#563d7c", "Shell": "#89e051", "Go": "#00ADD8",
+}
+
+
+# ---------------------------------------------------------------- fetch ----
+def get(url: str) -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": "readme-build"})
+    token = os.environ.get("GITHUB_TOKEN")
+    if token and "api.github.com" in url:
+        req.add_header("Authorization", f"Bearer {token}")
+    with urllib.request.urlopen(req, timeout=45) as res:
+        return res.read()
+
+
+def fetch(name: str, url: str, refresh: bool) -> bytes:
+    CACHE.mkdir(exist_ok=True)
+    path = CACHE / name
+    if path.exists() and not refresh:
+        return path.read_bytes()
+    try:
+        data = get(url)
+    except Exception as exc:  # offline: fall back to whatever we cached before
+        if path.exists():
+            print(f"! {name}: {exc} (using cache)")
+            return path.read_bytes()
+        raise
+    path.write_bytes(data)
+    return data
+
+
+def parse_days(html: str) -> list[tuple[date, int, int]]:
+    tips = dict(re.findall(r'<tool-tip[^>]*for="([^"]+)"[^>]*>(.*?)</tool-tip>', html, re.S))
+    days = []
+    for td in re.findall(r"<td[^>]*>", html):
+        if "data-date" not in td:
+            continue
+        attr = lambda k: (re.search(k + r'="([^"]*)"', td) or [None, ""])[1]
+        text = tips.get(attr("id"), "")
+        found = re.match(r"(\d+|No) contributions?", text.strip())
+        count = 0
+        if found and found.group(1) != "No":
+            count = int(found.group(1))
+        days.append((date.fromisoformat(attr("data-date")), int(attr("data-level")), count))
+    days.sort()
+    return days
+
+
+def palette_lookup(days):
+    """Group the daily calendar into Sunday-based weeks of 7 slots."""
+    start = days[0][0] - timedelta(days=(days[0][0].weekday() + 1) % 7)
+    weeks = [[None] * 7 for _ in range((days[-1][0] - start).days // 7 + 1)]
+    for day, level, count in days:
+        weeks[(day - start).days // 7][(day.weekday() + 1) % 7] = (day, level, count)
+    return weeks
+
+
+# -------------------------------------------------------------- helpers ----
+def esc(text: str) -> str:
+    return (text.replace("&", "&amp;").replace("<", "&lt;")
+                .replace(">", "&gt;").replace('"', "&quot;"))
+
+
+def mix(c1: str, c2: str, t: float) -> str:
+    a = [int(c1[i:i + 2], 16) for i in (1, 3, 5)]
+    b = [int(c2[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{round(x + (y - x) * t):02x}" for x, y in zip(a, b))
+
+
+def shade(color: str, factor: float) -> str:
+    rgb = [int(color[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{min(255, round(c * factor)):02x}" for c in rgb)
+
+
+def hsl(h: float, s: float, l: float) -> str:
+    c = (1 - abs(2 * l - 1)) * s
+    x = c * (1 - abs((h / 60) % 2 - 1))
+    m = l - c / 2
+    r, g, b = [(c, x, 0), (x, c, 0), (0, c, x), (0, x, c), (x, 0, c), (c, 0, x)][int(h // 60) % 6]
+    return "#" + "".join(f"{round((v + m) * 255):02x}" for v in (r, g, b))
+
+
+def svg(width: int, height: int, body: str, label: str) -> str:
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
+            f'viewBox="0 0 {width} {height}" role="img" aria-label="{esc(label)}">'
+            f'<title>{esc(label)}</title>{body}</svg>\n')
+
+
+def identicon(name: str, x: int, y: int, size: int = 120, radius: int = 18) -> str:
+    """Deterministic 5x5 mirrored pattern, like the little repo tiles."""
+    digest = hashlib.md5(name.encode()).digest()
+    hue = 196 + digest[0] / 255 * 78
+    fg = hsl(hue, 0.70, 0.60)
+    bg = hsl(hue, 0.55, 0.13)
+    cell = size / 5
+    pad = cell * 0.14
+    body = [f'<rect x="{x}" y="{y}" width="{size}" height="{size}" rx="{radius}" fill="{bg}"/>']
+    for row in range(5):
+        for col in range(3):
+            if digest[1 + row * 3 + col] % 2:
+                for c in {col, 4 - col}:
+                    body.append(
+                        f'<rect x="{x + c * cell + pad:.1f}" y="{y + row * cell + pad:.1f}" '
+                        f'width="{cell - pad * 2:.1f}" height="{cell - pad * 2:.1f}" rx="3" fill="{fg}"/>')
+    return "".join(body)
+
+
+def wrap(text: str, width: int) -> list[str]:
+    words, lines, line = text.split(), [], ""
+    for word in words:
+        if line and len(line) + 1 + len(word) > width:
+            lines.append(line)
+            line = word
+        else:
+            line = f"{line} {word}".strip()
+    if line:
+        lines.append(line)
+    return lines[:2]
+
+
+# ----------------------------------------------------------- city card ----
+def city_card(weeks, total, active, busiest, stamp, span=26) -> str:
+    weeks = weeks[-span:]
+    ax, ay = 9.6, 4.8
+    top_h = 128
+    months = round(span / 4.345)
+
+    def draw(i, j, h=0.0):
+        return ((i - j) * ax, (i + j) * ay - h)
+
+    # every day that has something to show, in painter's order
+    cells = sorted(((i, j, c[2]) for i, week in enumerate(weeks)
+                    for j, c in enumerate(week) if c and c[2] > 0),
+                   key=lambda c: c[0] + c[1])
+    peak = max((c[2] for c in cells), default=1) or 1
+
+    def height(count):
+        return 10 + (top_h - 10) * (count / peak) ** 0.62
+
+    # auto-fit the city inside the right half of the card
+    pts = []
+    for i, j, count in cells:
+        x, y = draw(i, j)
+        h = height(count)
+        pts += [(x - ax, y), (x + ax, y), (x, y - ay - h), (x, y + ay)]
+    if not pts:
+        pts = [(-ax, -ay), (ax, ay)]
+    min_x = min(p[0] for p in pts)
+    max_x = max(p[0] for p in pts)
+    min_y = min(p[1] for p in pts)
+    max_y = max(p[1] for p in pts)
+    area = (566, 96, 1176, 552)
+    scale = min((area[2] - area[0]) / (max_x - min_x),
+                (area[3] - area[1]) / (max_y - min_y), 3.0)
+    tx = (area[0] + area[2]) / 2 - (min_x + max_x) / 2 * scale
+    ty = (area[1] + area[3]) / 2 - (min_y + max_y) / 2 * scale
+
+    out = [
+        '<defs>'
+        '<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">'
+        '<stop offset="0" stop-color="#0b4f45"/><stop offset="0.55" stop-color="#083f39"/>'
+        '<stop offset="1" stop-color="#052b28"/></linearGradient>'
+        '<radialGradient id="glow" cx="0.78" cy="0.34" r="0.55">'
+        '<stop offset="0" stop-color="#3ee5b8" stop-opacity="0.20"/>'
+        '<stop offset="1" stop-color="#3ee5b8" stop-opacity="0"/></radialGradient>'
+        '</defs>',
+        '<rect width="1200" height="600" rx="28" fill="url(#bg)"/>',
+        '<rect width="1200" height="600" rx="28" fill="url(#glow)"/>',
+        '<rect x="1" y="1" width="1198" height="598" rx="27" fill="none" '
+        'stroke="#3ee5b8" stroke-opacity="0.16"/>',
+        # text column
+        f'<text x="72" y="132" font-family="{MONO}" font-size="15" letter-spacing="5.5" '
+        'fill="#5eead4" fill-opacity="0.85">CONTRIBUTION CITY</text>',
+        f'<text x="68" y="238" font-family="{SANS}" font-size="94" font-weight="700" '
+        f'fill="#ffffff" letter-spacing="-2">{total:,}</text>',
+        f'<text x="72" y="282" font-family="{SANS}" font-size="20" fill="#9df3d6">'
+        f'contributions in the last {months} months</text>',
+        f'<text x="72" y="352" font-family="{SANS}" font-size="19" fill="#d8fff2">'
+        f'<tspan font-weight="700">{active}</tspan>'
+        '<tspan fill="#8fddc9"> active days</tspan></text>',
+        f'<text x="72" y="390" font-family="{SANS}" font-size="19" fill="#d8fff2">'
+        f'<tspan font-weight="700">{busiest}</tspan>'
+        '<tspan fill="#8fddc9"> busiest day</tspan></text>',
+        # footer
+        f'<text x="72" y="528" font-family="{SANS}" font-size="18" font-weight="600" '
+        f'fill="#c9fbeb">@{USER}</text>',
+        f'<text x="72" y="552" font-family="{MONO}" font-size="12.5" fill="#5fbfa7">'
+        f'isometric view &#183; last {span} weeks &#183; rebuilt {stamp}</text>',
+        f'<g transform="translate({tx:.2f} {ty:.2f}) scale({scale:.4f})">',
+    ]
+
+    # one solid plate under the days that carry contributions, like the reference
+    if cells:
+        i0, i1 = min(c[0] for c in cells), max(c[0] for c in cells)
+        j0, j1 = min(c[1] for c in cells), max(c[1] for c in cells)
+        corners = [((i0 - j0) * ax, (i0 + j0) * ay - ay),
+                   ((i1 - j0) * ax + ax, (i1 + j0) * ay),
+                   ((i1 - j1) * ax, (i1 + j1) * ay + ay),
+                   ((i0 - j1) * ax - ax, (i0 + j1) * ay)]
+
+        def slab(dx, dy):
+            pts = [(x + dx, y + dy) for x, y in corners]
+            return "M" + "L".join(f"{x:.1f} {y:.1f}" for x, y in pts) + "Z"
+
+        out.append(f'<path d="{slab(10, 14)}" fill="#02110e" fill-opacity="0.35"/>')
+        out.append(f'<path d="{slab(0, 0)}" fill="#0c5347" stroke="#2b8d78" '
+                   'stroke-opacity="0.35" stroke-width="0.8"/>')
+
+    # columns
+    for i, j, count in cells:
+        h = height(count)
+        top = mix("#57cbae", "#b7f6e5", min(1.0, h / top_h))
+        left, right = mix(top, "#093f36", 0.30), mix(top, "#062b25", 0.46)
+        x, y = draw(i, j)
+        yt = y - h
+        out.append(
+            f'<path d="M{x:.1f} {yt - ay:.1f}L{x + ax:.1f} {yt:.1f}L{x:.1f} {yt + ay:.1f}'
+            f'L{x - ax:.1f} {yt:.1f}Z" fill="{top}"/>'
+            f'<path d="M{x - ax:.1f} {yt:.1f}L{x:.1f} {yt + ay:.1f}L{x:.1f} {y + ay:.1f}'
+            f'L{x - ax:.1f} {y:.1f}Z" fill="{left}"/>'
+            f'<path d="M{x + ax:.1f} {yt:.1f}L{x:.1f} {yt + ay:.1f}L{x:.1f} {y + ay:.1f}'
+            f'L{x + ax:.1f} {y:.1f}Z" fill="{right}"/>')
+
+    out.append("</g>")
+    return svg(1200, 600, "".join(out),
+               f"{total} GitHub contributions of @{USER} in the last {months} months")
+
+
+# -------------------------------------------------------------- about -----
+def about_card(user, avatar_uri) -> str:
+    name = esc(user["name"] or user["login"])
+    bio = esc(user["bio"] or "")
+    meta = " &#183; ".join([
+        esc(user["location"] or ""),
+        f'{user["followers"]} followers',
+        f'{user["public_repos"]} repositories',
+    ]).replace(" &#183;  &#183;", " &#183;")
+    lines = wrap(bio, 64)
+    out = [
+        '<rect width="1200" height="300" rx="24" fill="#0d1117"/>',
+        '<rect x="1" y="1" width="1198" height="298" rx="23" fill="none" stroke="#262c36"/>',
+        f'<text x="56" y="74" font-family="{MONO}" font-size="17" letter-spacing="2.5" '
+        'fill="#3fb950">&gt; ABOUT</text>',
+        f'<text x="54" y="140" font-family="{SANS}" font-size="42" font-weight="700" '
+        f'fill="#e6edf3" letter-spacing="-0.8">{name}</text>',
+    ]
+    for n, line in enumerate(lines):
+        out.append(f'<text x="56" y="{184 + n * 30}" font-family="{SANS}" font-size="20" '
+                   f'fill="#a9b4c0">{esc(line)}</text>')
+    out.append(f'<text x="56" y="{246 if len(lines) > 1 else 220}" font-family="{SANS}" '
+               f'font-size="17" fill="#7d8590">{meta}</text>')
+    out.append('<rect x="988" y="70" width="164" height="164" rx="6" fill="#f0e6d2"/>')
+    out.append(f'<image x="998" y="80" width="144" height="144" href="{avatar_uri}" '
+               'preserveAspectRatio="xMidYMid slice"/>')
+    return svg(1200, 300, "".join(out), f"About {name}")
+
+
+# ----------------------------------------------------------- projects -----
+def projects_card(repos) -> str:
+    out = [
+        f'<text x="40" y="52" font-family="{MONO}" font-size="24" font-weight="700" '
+        'letter-spacing="2.5" fill="#3fb950">&gt; PROJECTS</text>',
+        '<path d="M300 44H1160" stroke="#30363d" stroke-width="2" stroke-dasharray="10 10"/>',
+    ]
+    for n, repo in enumerate(repos[:4]):
+        col, row = n % 2, n // 2
+        x, y = 30 + col * 584, 84 + row * 222
+        out += [
+            f'<rect x="{x}" y="{y}" width="556" height="198" rx="20" fill="#0d1117"/>',
+            f'<rect x="{x + 1}" y="{y + 1}" width="554" height="196" rx="19" fill="none" '
+            'stroke="#262c36"/>',
+            identicon(repo["name"], x + 28, y + 39, 120, 18),
+            f'<text x="{x + 176}" y="{y + 56}" font-family="{MONO}" font-size="21" '
+            f'font-weight="700" fill="#e6edf3">{esc(repo["name"])}</text>',
+        ]
+        for k, line in enumerate(wrap(repo["description"] or "", 46)):
+            out.append(f'<text x="{x + 176}" y="{y + 90 + k * 26}" font-family="{SANS}" '
+                       f'font-size="16" fill="#8b949e">{esc(line)}</text>')
+        out.append(f'<text x="{x + 28}" y="{y + 176}" font-family="{SANS}" font-size="19" '
+                   f'fill="#7d8590">&#9733; <tspan fill="#3fb950" '
+                   f'font-weight="700">{repo["stargazers_count"]}</tspan></text>')
+        lang = repo["language"] or "Code"
+        out.append(f'<circle cx="{x + 420}" cy="{y + 169}" r="7" '
+                   f'fill="{LANG_COLOR.get(lang, "#8b949e")}"/>')
+        out.append(f'<text x="{x + 438}" y="{y + 176}" font-family="{SANS}" font-size="17" '
+                   f'fill="#8b949e">{esc(lang)}</text>')
+    return svg(1200, 528, "".join(out), "Selected projects")
+
+
+# ---------------------------------------------------------------- hero ----
+def hero(user) -> str:
+    P = []
+
+    def r(x, y, w, h, fill, rx=0):
+        P.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{fill}"'
+                 + (f' rx="{rx}"' if rx else "") + "/>")
+
+    wall, stripe = "#181c31", "#151930"
+    r(0, 0, 1200, 520, wall)
+    for x in range(0, 1200, 48):
+        r(x, 0, 24, 404, stripe)
+    # floor
+    r(0, 404, 1200, 116, "#553629")
+    for y in range(404, 520, 26):
+        r(0, y, 1200, 3, "#452b20")
+    for x in range(0, 1200, 160):
+        r(x, 404, 4, 116, "#452b20")
+    r(0, 396, 1200, 10, "#262038")
+
+    # window, night sky
+    r(56, 52, 224, 212, "#2c2946")
+    r(72, 68, 192, 180, "#0a1530")
+    for sx, sy in [(96, 92), (140, 116), (196, 88), (224, 146), (112, 172),
+                   (168, 196), (88, 206), (240, 204)]:
+        r(sx, sy, 6, 6, "#dbeafe")
+    for sx, sy in [(124, 136), (204, 114), (152, 156), (238, 192), (76, 146)]:
+        r(sx, sy, 4, 16, "#2f4fa8")
+    r(56, 52, 224, 6, "#3a3660")
+    r(56, 258, 224, 6, "#3a3660")
+    r(162, 68, 6, 180, "#3a3660")
+    r(72, 164, 192, 4, "#2c2946")
+
+    # screen glow on the wall
+    P.append('<ellipse cx="620" cy="250" rx="430" ry="250" fill="url(#light)"/>')
+
+    # nameplate
+    r(400, 52, 420, 72, "#f2e7cd")
+    r(400, 52, 420, 8, "#fff8e6")
+    r(400, 116, 420, 8, "#c8b795")
+    r(388, 44, 12, 88, "#2c2946")
+    r(820, 44, 12, 88, "#2c2946")
+
+    # clock
+    P.append('<circle cx="1118" cy="86" r="40" fill="#2c2946"/>')
+    P.append('<circle cx="1118" cy="86" r="33" fill="#fbf4e4"/>')
+    r(1114, 60, 8, 30, "#2b2436")
+    r(1114, 82, 22, 8, "#2b2436")
+
+    # shelf with books
+    for shelf_y in (204, 304):
+        r(920, shelf_y, 244, 12, "#5a4030")
+        r(920, shelf_y + 12, 244, 6, "#402b20")
+    for bx, bh, bw, bc in [(934, 56, 30, "#ef4444"), (968, 62, 26, "#38bdf8"),
+                           (998, 48, 36, "#22c55e"), (1038, 58, 24, "#f59e0b"),
+                           (1066, 52, 30, "#a855f7"), (1100, 60, 26, "#60a5fa")]:
+        r(bx, 204 - bh, bw, bh, bc)
+        r(bx, 204 - bh, bw, 7, shade(bc, 1.4))
+    for i, (bw, bh, bc) in enumerate([(30, 34, "#f59e0b"), (24, 28, "#60a5fa"),
+                                      (36, 40, "#e11d48")]):
+        r(936 + i * 50, 304 - bh, bw, bh, bc)
+    r(1100, 292, 44, 12, "#8fb4c9")
+
+    # monitor
+    r(440, 140, 360, 184, "#0f1424")
+    r(456, 156, 328, 152, "#070c1a")
+    r(440, 140, 360, 8, "#232a45")
+    r(456, 156, 328, 24, "#0c1526")
+    r(606, 324, 28, 38, "#2a3050")
+    r(566, 358, 108, 14, "#1c2238")
+
+    # screen content
+    for n, (text, color) in enumerate([
+            ("$ git log --oneline -5", "#7c8aa5"),
+            ("8f2c1a4 feat: media widget", "#34d399"),
+            ("2b7e90d fix: pades sign", "#34d399"),
+            ("91ac3f0 chore: dwg export", "#34d399"),
+            ("0d4e7b2 wip: rip counter", "#fbbf24"),
+            ("4a1c9e0 assets: pixel desk", "#7c8aa5")]):
+        P.append(f'<text x="472" y="{194 + n * 21}" font-family="{MONO}" font-size="12.5" '
+                 f'fill="{color}">{esc(text)}</text>')
+
+    # desk
+    r(300, 372, 600, 16, "#8b5a2b")
+    r(300, 388, 600, 10, "#6b4320")
+    r(320, 398, 22, 74, "#5c3c22")
+    r(858, 398, 22, 74, "#5c3c22")
+
+    # keyboard + mug
+    r(462, 344, 252, 28, "#333c63", 4)
+    r(478, 350, 234, 6, "#2f3752")
+    r(478, 362, 234, 4, "#171b2b")
+    r(812, 322, 52, 50, "#f0b429", 6)
+    r(864, 334, 16, 26, "#f0b429", 4)
+    r(820, 328, 36, 8, "#fde68a")
+
+    # snake plant
+    r(96, 432, 84, 12, "#7c4a28")
+    r(104, 444, 68, 60, "#a65a2e")
+    r(104, 444, 68, 8, "#c46a35")
+    for lx, lh, lw in [(106, 46, 12), (122, 66, 12), (140, 54, 14), (158, 40, 10)]:
+        r(lx, 432 - lh, lw, lh, "#3fae6a")
+        r(lx, 432 - lh, lw, 5, "#5ed88c")
+
+    # cat
+    r(972, 458, 92, 46, "#e3a85b", 12)
+    r(1044, 438, 52, 46, "#e3a85b", 12)
+    r(1052, 426, 10, 16, "#e3a85b")
+    r(1076, 426, 10, 16, "#e3a85b")
+    r(1056, 456, 6, 6, "#2b2436")
+    r(1080, 456, 6, 6, "#2b2436")
+    r(936, 476, 42, 8, "#e3a85b")
+    r(968, 476, 44, 6, "#c88c45")
+    for tx in (986, 1010, 1034, 1058):
+        r(tx, 500, 12, 10, "#d1944b")
+
+    body = (
+        '<defs>'
+        '<radialGradient id="light" cx="0.5" cy="0.5" r="0.5">'
+        '<stop offset="0" stop-color="#3b6cff" stop-opacity="0.14"/>'
+        '<stop offset="1" stop-color="#3b6cff" stop-opacity="0"/></radialGradient>'
+        '<clipPath id="frame"><rect width="1200" height="520" rx="26"/></clipPath>'
+        '</defs>'
+        '<g clip-path="url(#frame)">' + "".join(P) + "</g>"
+        f'<text x="610" y="98" text-anchor="middle" font-family="{MONO}" font-size="30" '
+        f'font-weight="700" letter-spacing="6" fill="#1d1b26">'
+        f'{esc((user["name"] or USER).upper())}</text>')
+    return svg(1200, 520, body, f"Pixel art desk of {user['name'] or USER}")
+
+
+# ---------------------------------------------------------------- main ----
+def main() -> None:
+    refresh = "--refresh" in sys.argv or os.environ.get("CI") == "true"
+    if "--refresh" in sys.argv:
+        refresh = True
+    user = json.loads(fetch("user.json", f"https://api.github.com/users/{USER}", refresh))
+    repos = json.loads(fetch("repos.json",
+                             f"https://api.github.com/users/{USER}/repos?per_page=100&sort=pushed",
+                             refresh))
+    html = fetch("contributions.html", f"https://github.com/users/{USER}/contributions",
+                 refresh).decode("utf-8", "replace")
+
+    days = parse_days(html)
+    weeks = palette_lookup(days)[-26:]
+    shown = [cell[2] for week in weeks for cell in week if cell]
+    total, active, busiest = sum(shown), sum(1 for c in shown if c), max(shown, default=0)
+    stamp = datetime.now().strftime("%Y-%m-%d")
+
+    avatar = fetch("avatar", user["avatar_url"], refresh)
+    mime = "image/png" if avatar[:4] == b"\x89PNG" else "image/jpeg"
+    avatar_uri = f"data:{mime};base64," + base64.b64encode(avatar).decode()
+
+    picked = sorted((r for r in repos if not r["fork"] and r["name"] != USER),
+                    key=lambda r: (-r["stargazers_count"], r["name"]))[:4]
+
+    ASSETS.mkdir(exist_ok=True)
+    (ASSETS / "hero.svg").write_text(hero(user), encoding="utf-8")
+    (ASSETS / "about.svg").write_text(about_card(user, avatar_uri), encoding="utf-8")
+    (ASSETS / "projects.svg").write_text(projects_card(picked), encoding="utf-8")
+    (ASSETS / "city.svg").write_text(
+        city_card(weeks, total, active, busiest, stamp), encoding="utf-8")
+
+    print(f"{total} contributions, {active} active days, busiest {busiest}, "
+          f"{len(weeks)} weeks, {len(picked)} projects -> {ASSETS}")
+
+
+if __name__ == "__main__":
+    main()
