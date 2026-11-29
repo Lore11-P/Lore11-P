@@ -400,9 +400,9 @@ def hero(user) -> str:
         P.append(f'<text x="{x0}" y="{y}" clip-path="url(#ln{n})" font-family="{MONO}" '
                  f'font-size="12.5" fill="{color}">{esc(text)}</text>')
 
-    frames = [(0.0, x0 + widths[0], 194.0)]
+    frames = [(0.0, x0 + widths[0], 184.0)]
     for n in range(1, len(lines)):
-        y = 194 + n * 21
+        y = 194 + n * 21 - 10.0
         start, end = 0.02 + 0.09 * (n - 1), 0.075 + 0.09 * (n - 1)
         frames.append((start - 0.002, frames[-1][1], frames[-1][2]))
         frames.append((start, x0, y))
@@ -412,7 +412,7 @@ def hero(user) -> str:
     xs = ";".join(f"{x:.1f}" for _, x, _ in frames)
     ys = ";".join(f"{y:.1f}" for _, _, y in frames)
     P.append(
-        f'<rect x="{x0}" y="180" width="8" height="14" fill="#3ddc97">'
+        f'<rect x="{x0}" y="184" width="8" height="14" fill="#3ddc97">'
         f'<animate attributeName="x" dur="10s" repeatCount="indefinite" keyTimes="{kt}" values="{xs}"/>'
         f'<animate attributeName="y" dur="10s" repeatCount="indefinite" keyTimes="{kt}" values="{ys}"/>'
         '<animate attributeName="opacity" dur="1.1s" repeatCount="indefinite" '
