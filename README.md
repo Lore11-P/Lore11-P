@@ -14,6 +14,10 @@
 
 <img src="assets/projects.svg" alt="Selected projects" width="100%">
 
+<!-- projects:start -->
+<p align="center"><a href="https://github.com/Lore11-P/offensive-cardputer"><img src="assets/project-0.svg" alt="offensive-cardputer" width="49%"></a>&nbsp; <a href="https://github.com/Lore11-P/open-pdf"><img src="assets/project-1.svg" alt="open-pdf" width="49%"></a>&nbsp; <a href="https://github.com/Lore11-P/cardputer-firmware-public"><img src="assets/project-2.svg" alt="cardputer-firmware-public" width="49%"></a>&nbsp; <a href="https://github.com/Lore11-P/dwg-dxf-studio"><img src="assets/project-3.svg" alt="dwg-dxf-studio" width="49%"></a></p>
+<!-- projects:end -->
+
 ## The city I built this year
 
 <img src="assets/city.svg" alt="Contribution city: one column per day with contributions" width="100%">

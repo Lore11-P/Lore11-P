@@ -278,35 +278,45 @@ def about_card(user, avatar_uri) -> str:
 
 
 # ----------------------------------------------------------- projects -----
-def projects_card(repos) -> str:
+def projects_header() -> str:
     out = [
-        f'<text x="40" y="52" font-family="{MONO}" font-size="24" font-weight="700" '
+        f'<text x="4" y="52" font-family="{MONO}" font-size="24" font-weight="700" '
         'letter-spacing="2.5" fill="#3fb950">&gt; PROJECTS</text>',
-        '<path d="M300 44H1160" stroke="#30363d" stroke-width="2" stroke-dasharray="10 10"/>',
+        '<path d="M262 44H1200" stroke="#30363d" stroke-width="2" stroke-dasharray="10 10"/>',
     ]
-    for n, repo in enumerate(repos[:4]):
-        col, row = n % 2, n // 2
-        x, y = 30 + col * 584, 84 + row * 222
-        out += [
-            f'<rect x="{x}" y="{y}" width="556" height="198" rx="20" fill="#0d1117"/>',
-            f'<rect x="{x + 1}" y="{y + 1}" width="554" height="196" rx="19" fill="none" '
-            'stroke="#262c36"/>',
-            identicon(repo["name"], x + 28, y + 39, 120, 18),
-            f'<text x="{x + 176}" y="{y + 56}" font-family="{MONO}" font-size="21" '
-            f'font-weight="700" fill="#e6edf3">{esc(repo["name"])}</text>',
-        ]
-        for k, line in enumerate(wrap(repo["description"] or "", 46)):
-            out.append(f'<text x="{x + 176}" y="{y + 90 + k * 26}" font-family="{SANS}" '
-                       f'font-size="16" fill="#8b949e">{esc(line)}</text>')
-        out.append(f'<text x="{x + 28}" y="{y + 176}" font-family="{SANS}" font-size="19" '
-                   f'fill="#7d8590">&#9733; <tspan fill="#3fb950" '
-                   f'font-weight="700">{repo["stargazers_count"]}</tspan></text>')
-        lang = repo["language"] or "Code"
-        out.append(f'<circle cx="{x + 420}" cy="{y + 169}" r="7" '
-                   f'fill="{LANG_COLOR.get(lang, "#8b949e")}"/>')
-        out.append(f'<text x="{x + 438}" y="{y + 176}" font-family="{SANS}" font-size="17" '
-                   f'fill="#8b949e">{esc(lang)}</text>')
-    return svg(1200, 528, "".join(out), "Selected projects")
+    return svg(1200, 84, "".join(out), "Projects")
+
+
+def project_card(repo) -> str:
+    """One card, drawn alone so the README can wrap it in a link."""
+    w, h = 556, 198
+    out = [
+        f'<rect width="{w}" height="{h}" rx="20" fill="#0d1117"/>',
+        f'<rect x="1" y="1" width="{w - 2}" height="{h - 2}" rx="19" fill="none" stroke="#262c36"/>',
+        identicon(repo["name"], 28, 39, 120, 18),
+        f'<text x="176" y="56" font-family="{MONO}" font-size="21" '
+        f'font-weight="700" fill="#e6edf3">{esc(repo["name"])}</text>',
+    ]
+    for k, line in enumerate(wrap(repo["description"] or "", 46)):
+        out.append(f'<text x="176" y="{90 + k * 26}" font-family="{SANS}" '
+                   f'font-size="16" fill="#8b949e">{esc(line)}</text>')
+    out.append(f'<text x="28" y="176" font-family="{SANS}" font-size="19" '
+               f'fill="#7d8590">&#9733; <tspan fill="#3fb950" '
+               f'font-weight="700">{repo["stargazers_count"]}</tspan></text>')
+    lang = repo["language"] or "Code"
+    out.append(f'<circle cx="420" cy="169" r="7" fill="{LANG_COLOR.get(lang, "#8b949e")}"/>')
+    out.append(f'<text x="438" y="176" font-family="{SANS}" font-size="17" '
+               f'fill="#8b949e">{esc(lang)}</text>')
+    return svg(w, h, "".join(out), repo["name"])
+
+
+def projects_block(repos) -> str:
+    """The README row: each card wrapped in a link, because links inside an <img> SVG do nothing."""
+    cards = "&nbsp; ".join(
+        f'<a href="{repo["html_url"]}"><img src="assets/project-{i}.svg" '
+        f'alt="{esc(repo["name"])}" width="49%"></a>'
+        for i, repo in enumerate(repos))
+    return f'<p align="center">{cards}</p>'
 
 
 # ---------------------------------------------------------------- hero ----
@@ -492,9 +502,22 @@ def main() -> None:
     ASSETS.mkdir(exist_ok=True)
     (ASSETS / "hero.svg").write_text(hero(user), encoding="utf-8")
     (ASSETS / "about.svg").write_text(about_card(user, avatar_uri), encoding="utf-8")
-    (ASSETS / "projects.svg").write_text(projects_card(picked), encoding="utf-8")
+    (ASSETS / "projects.svg").write_text(projects_header(), encoding="utf-8")
+    for old in ASSETS.glob("project-*.svg"):
+        old.unlink()
+    for i, repo in enumerate(picked):
+        (ASSETS / f"project-{i}.svg").write_text(project_card(repo), encoding="utf-8")
     (ASSETS / "city.svg").write_text(
         city_card(weeks, total, active, busiest, stamp), encoding="utf-8")
+
+    # keep the README links in sync with whichever repos are on the cards
+    readme = ROOT / "README.md"
+    text = readme.read_text(encoding="utf-8")
+    updated = re.sub(r"(<!-- projects:start -->).*?(<!-- projects:end -->)",
+                     lambda m: m.group(1) + "\n" + projects_block(picked) + "\n"
+                     + m.group(2), text, flags=re.S)
+    if updated != text:
+        readme.write_text(updated, encoding="utf-8")
 
     print(f"{total} contributions, {active} active days, busiest {busiest}, "
           f"{len(weeks)} weeks, {len(picked)} projects -> {ASSETS}")
