@@ -5,10 +5,6 @@
 </p>
 
 <p align="center">
-  <sub>A desk, a terminal and a cat. Everything on this page is drawn in SVG and rebuilt every night from live GitHub data.</sub>
-</p>
-
-<p align="center">
   <a href="https://github.com/Lore11-P"><b>GitHub</b></a>
   &nbsp;·&nbsp;
   <a href="https://github.com/Lore11-P?tab=repositories"><b>Repositories</b></a>

@@ -186,35 +186,23 @@ def city_card(weeks, total, active, busiest, stamp, span=53) -> str:
     ty = (area[1] + area[3]) / 2 - (min_y + max_y) / 2 * scale
 
     out = [
-        '<defs>'
-        '<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">'
-        '<stop offset="0" stop-color="#0b4f45"/><stop offset="0.55" stop-color="#083f39"/>'
-        '<stop offset="1" stop-color="#052b28"/></linearGradient>'
-        '<radialGradient id="glow" cx="0.86" cy="0.60" r="0.55">'
-        '<stop offset="0" stop-color="#3ee5b8" stop-opacity="0.20"/>'
-        '<stop offset="1" stop-color="#3ee5b8" stop-opacity="0"/></radialGradient>'
-        '</defs>',
-        '<rect width="1200" height="600" rx="28" fill="url(#bg)"/>',
-        '<rect width="1200" height="600" rx="28" fill="url(#glow)"/>',
-        '<rect x="1" y="1" width="1198" height="598" rx="27" fill="none" '
-        'stroke="#3ee5b8" stroke-opacity="0.16"/>',
+        '<rect width="1200" height="600" rx="24" fill="#0d1117"/>',
+        '<rect x="1" y="1" width="1198" height="598" rx="23" fill="none" stroke="#262c36"/>',
         # text column
-        f'<text x="72" y="132" font-family="{MONO}" font-size="15" letter-spacing="5.5" '
-        'fill="#5eead4" fill-opacity="0.85">CONTRIBUTION CITY</text>',
-        f'<text x="68" y="238" font-family="{SANS}" font-size="94" font-weight="700" '
-        f'fill="#ffffff" letter-spacing="-2">{total:,}</text>',
-        f'<text x="72" y="282" font-family="{SANS}" font-size="20" fill="#9df3d6">'
+        f'<text x="56" y="74" font-family="{MONO}" font-size="17" letter-spacing="2.5" '
+        'fill="#3fb950">&gt; CONTRIBUTION CITY</text>',
+        f'<text x="54" y="226" font-family="{SANS}" font-size="92" font-weight="700" '
+        f'fill="#e6edf3" letter-spacing="-2">{total:,}</text>',
+        f'<text x="56" y="268" font-family="{SANS}" font-size="20" fill="#8b949e">'
         f'contributions in {period}</text>',
-        f'<text x="72" y="352" font-family="{SANS}" font-size="19" fill="#d8fff2">'
-        f'<tspan font-weight="700">{active}</tspan>'
-        '<tspan fill="#8fddc9"> active days</tspan></text>',
-        f'<text x="72" y="390" font-family="{SANS}" font-size="19" fill="#d8fff2">'
-        f'<tspan font-weight="700">{busiest}</tspan>'
-        '<tspan fill="#8fddc9"> busiest day</tspan></text>',
+        f'<text x="56" y="338" font-family="{SANS}" font-size="19" fill="#7d8590">'
+        f'<tspan font-weight="700" fill="#e6edf3">{active}</tspan> active days</text>',
+        f'<text x="56" y="372" font-family="{SANS}" font-size="19" fill="#7d8590">'
+        f'<tspan font-weight="700" fill="#e6edf3">{busiest}</tspan> busiest day</text>',
         # footer
-        f'<text x="72" y="528" font-family="{SANS}" font-size="18" font-weight="600" '
-        f'fill="#c9fbeb">@{USER}</text>',
-        f'<text x="72" y="552" font-family="{MONO}" font-size="12.5" fill="#5fbfa7">'
+        f'<text x="56" y="528" font-family="{SANS}" font-size="18" font-weight="600" '
+        f'fill="#e6edf3">@{USER}</text>',
+        f'<text x="56" y="552" font-family="{MONO}" font-size="12.5" fill="#7d8590">'
         f'isometric view &#183; last {span} weeks &#183; rebuilt {stamp}</text>',
         f'<g transform="translate({tx:.2f} {ty:.2f}) scale({scale:.4f})">',
     ]
@@ -230,13 +218,13 @@ def city_card(weeks, total, active, busiest, stamp, span=53) -> str:
               (S, E, (E[0], E[1] + depth), (S[0], S[1] + depth))]
     for k, face in enumerate(side_l):
         out.append("<path d=\"M" + "L".join(f"{x:.1f} {y:.1f}" for x, y in face)
-                   + f"Z\" fill=\"{'#0c4a3e' if k else '#0f5749'}\"/>")
+                   + f"Z\" fill=\"{'#121820' if k else '#171e27'}\"/>")
     for i, week in enumerate(weeks):
         for j, cell in enumerate(week):
             if not cell:
                 continue
             x, y = draw(i, j)
-            fill = "#17705e" if (i // 4) % 2 else "#156857"
+            fill = "#2f3a49" if (i // 4) % 2 else "#293342"
             out.append(f'<path d="M{x:.1f} {y - ay:.1f}L{x + ax:.1f} {y:.1f}'
                        f'L{x:.1f} {y + ay:.1f}L{x - ax:.1f} {y:.1f}Z" fill="{fill}"/>')
 
