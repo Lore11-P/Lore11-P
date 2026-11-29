@@ -312,6 +312,7 @@ def projects_card(repos) -> str:
 # ---------------------------------------------------------------- hero ----
 def hero(user) -> str:
     P = []
+    CLIPS = []
 
     def r(x, y, w, h, fill, rx=0):
         P.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{fill}"'
@@ -345,13 +346,6 @@ def hero(user) -> str:
     # screen glow on the wall
     P.append('<ellipse cx="620" cy="250" rx="430" ry="250" fill="url(#light)"/>')
 
-    # nameplate
-    r(400, 52, 420, 72, "#f2e7cd")
-    r(400, 52, 420, 8, "#fff8e6")
-    r(400, 116, 420, 8, "#c8b795")
-    r(388, 44, 12, 88, "#2c2946")
-    r(820, 44, 12, 88, "#2c2946")
-
     # clock
     P.append('<circle cx="1118" cy="86" r="40" fill="#2c2946"/>')
     P.append('<circle cx="1118" cy="86" r="33" fill="#fbf4e4"/>')
@@ -380,16 +374,49 @@ def hero(user) -> str:
     r(606, 324, 28, 38, "#2a3050")
     r(566, 358, 108, 14, "#1c2238")
 
-    # screen content
-    for n, (text, color) in enumerate([
-            ("$ git log --oneline -5", "#7c8aa5"),
-            ("8f2c1a4 feat: media widget", "#34d399"),
-            ("2b7e90d fix: pades sign", "#34d399"),
-            ("91ac3f0 chore: dwg export", "#34d399"),
-            ("0d4e7b2 wip: rip counter", "#fbbf24"),
-            ("4a1c9e0 assets: pixel desk", "#7c8aa5")]):
-        P.append(f'<text x="472" y="{194 + n * 21}" font-family="{MONO}" font-size="12.5" '
-                 f'fill="{color}">{esc(text)}</text>')
+    # screen content: the lines type themselves, then the screen clears
+    lines = [
+        ("$ git log --oneline -5", "#7c8aa5"),
+        ("8f2c1a4 feat: media widget", "#34d399"),
+        ("2b7e90d fix: pades sign", "#34d399"),
+        ("91ac3f0 chore: dwg export", "#34d399"),
+        ("0d4e7b2 wip: rip counter", "#fbbf24"),
+        ("4a1c9e0 assets: pixel desk", "#7c8aa5"),
+    ]
+    x0, char_w = 472, 7.5
+    for n, (text, color) in enumerate(lines):
+        y = 194 + n * 21
+        w = round(len(text) * char_w) + 6
+        start, end = 0.04 + 0.09 * n, 0.10 + 0.09 * n
+        CLIPS.append(
+            f'<clipPath id="ln{n}"><rect x="470" y="{y - 14}" width="{w}" height="19">'
+            f'<animate attributeName="width" dur="10s" repeatCount="indefinite" '
+            f'keyTimes="0;{start:.3f};{end:.3f};0.95;0.97;1" '
+            f'values="0;0;{w};{w};0;0"/></rect></clipPath>')
+        P.append(f'<text x="{x0}" y="{y}" clip-path="url(#ln{n})" font-family="{MONO}" '
+                 f'font-size="12.5" fill="{color}">{esc(text)}</text>')
+
+    frames = [(0.0, x0, 194.0), (0.04, x0, 194.0)]
+    prev_x, prev_y = x0, 194
+    for n, (text, _) in enumerate(lines):
+        y = 194 + n * 21
+        w = round(len(text) * char_w) + 2
+        start, end = 0.04 + 0.09 * n, 0.10 + 0.09 * n
+        if n:
+            frames.append((start - 0.002, prev_x, prev_y))
+            frames.append((start, x0, y))
+        frames.append((end, x0 + w, y))
+        prev_x, prev_y = x0 + w, y
+    frames.append((1.0, prev_x, prev_y))
+    kt = ";".join(f"{t:.4f}" for t, _, _ in frames)
+    xs = ";".join(f"{x:.1f}" for _, x, _ in frames)
+    ys = ";".join(f"{y:.1f}" for _, _, y in frames)
+    P.append(
+        f'<rect x="{x0}" y="180" width="8" height="14" fill="#3ddc97">'
+        f'<animate attributeName="x" dur="10s" repeatCount="indefinite" keyTimes="{kt}" values="{xs}"/>'
+        f'<animate attributeName="y" dur="10s" repeatCount="indefinite" keyTimes="{kt}" values="{ys}"/>'
+        '<animate attributeName="opacity" dur="1.1s" repeatCount="indefinite" '
+        'keyTimes="0;0.5;0.501;1" values="1;1;0;0"/></rect>')
 
     # desk
     r(300, 372, 600, 16, "#8b5a2b")
@@ -431,11 +458,9 @@ def hero(user) -> str:
         '<stop offset="0" stop-color="#3b6cff" stop-opacity="0.14"/>'
         '<stop offset="1" stop-color="#3b6cff" stop-opacity="0"/></radialGradient>'
         '<clipPath id="frame"><rect width="1200" height="520" rx="26"/></clipPath>'
+        + "".join(CLIPS) +
         '</defs>'
-        '<g clip-path="url(#frame)">' + "".join(P) + "</g>"
-        f'<text x="610" y="98" text-anchor="middle" font-family="{MONO}" font-size="30" '
-        f'font-weight="700" letter-spacing="6" fill="#1d1b26">'
-        f'{esc((user["name"] or USER).upper())}</text>')
+        '<g clip-path="url(#frame)">' + "".join(P) + "</g>")
     return svg(1200, 520, body, f"Pixel art desk of {user['name'] or USER}")
 
 
